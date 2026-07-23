@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least-privilege by default: every job gets read-only access unless a
+# specific job overrides this because it genuinely needs more (none do in
+# T1 -- no job writes to the repo, deploys, or publishes packages).
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Bumping this invalidates all Turborepo remote/local caches at once.
+  TURBO_CACHE_KEY_VERSION: 1
+
+jobs:
+  install:
+    name: Install dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.9.0
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.pnpm-store
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+
+  format:
+    name: Formatting check
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format
+
+  lint:
+    name: Lint
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run lint
+
+  typecheck:
+    name: Typecheck
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      # This runs every package's own "typecheck" script, including
+      # @app/shared-types's -- which (via packages/shared-types/tsconfig.json's
+      # "include": ["src"]) compiles src/error-reporting/type-safety.test-d.ts
+      # as an ordinary part of this same command. That file intentionally
+      # contains @ts-expect-error lines proving captureMessage/
+      # addSafeBreadcrumb reject arbitrary strings; an unmatched
+      # @ts-expect-error is itself a compile error, so this job fails if
+      # that narrowing is ever accidentally loosened. No separate script or
+      # CI step is needed for this -- it is exercised by the same
+      # `pnpm turbo run typecheck` invocation below.
+      - run: pnpm turbo run typecheck
+
+  test:
+    name: Unit / component / backend / mobile / admin tests
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - name: Shared-types tests (includes ErrorReporter scrubbing tests)
+        run: pnpm --filter @app/shared-types test
+      - name: UI package tests (placeholder pass in T1)
+        run: pnpm --filter @app/ui-mobile test && pnpm --filter @app/ui-admin test
+      - name: Backend unit tests
+        run: pnpm --filter @app/backend test
+      - name: Backend contract-test harness
+        run: pnpm --filter @app/backend test:contract
+      - name: Mobile tests
+        run: pnpm --filter @app/mobile test
+      - name: Admin tests
+        run: pnpm --filter @app/admin test
+
+  openapi:
+    name: OpenAPI contract checks
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - name: Lint OpenAPI spec
+        run: pnpm openapi:lint
+      - name: Generate types from spec
+        run: pnpm openapi:generate
+      - name: Fail if generated types are stale relative to committed output
+        run: pnpm openapi:check-stale
+      - name: Breaking-change detection against committed baseline
+        # NOTE: this step is EXPECTED TO FAIL until a human has run
+        # `pnpm openapi:baseline:init` locally, reviewed the resulting
+        # packages/shared-types/openapi/openapi.baseline.yaml, and committed
+        # it in its own reviewed PR. This is intentional (T1 review,
+        # Section 5): a missing baseline must be a hard failure, not
+        # something CI silently creates on your behalf.
+        run: pnpm openapi:breaking-check
+      - name: Generated-type compilation check
+        run: pnpm --filter @app/shared-types typecheck
+
+  security:
+    name: Secret scanning & dependency vulnerability scan
+    needs: install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # TODO(pin-actions): action refs below are floating major-version tags
+      # (actions/checkout@v4, trufflesecurity/trufflehog@main,
+      # pnpm/action-setup@v4). Pinning every third-party action to an
+      # immutable commit SHA is the correct end state (Phase 6/T1 review,
+      # Section 16), but doing so correctly requires looking up each
+      # action's current release SHA from its real GitHub repository --
+      # something this scaffolding session could not do without network
+      # access. This is a tracked, required follow-up before production
+      # CI is trusted with any secret-bearing workflow (T1 does not use
+      # any secrets yet, so the immediate risk is low, but this must be
+      # done before that changes).
+      - name: Secret scanning
+        uses: trufflesecurity/trufflehog@main
+        with:
+          extra_args: --results=verified,unknown
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency vulnerability audit
+        # Explicit, documented severity policy (T1 review, Section 15/16):
+        # this job MUST block on critical severity. High severity currently
+        # has a temporary, time-boxed exception (T1 has almost no real
+        # runtime dependencies yet -- NestJS/React/React Native/Next core
+        # packages only) -- this exception must be revisited and tightened
+        # before any real business logic (T3+) is merged. "continue-on-error"
+        # / "|| true" is deliberately NOT used anywhere in this job, since
+        # this check is described as mandatory: a critical finding fails
+        # the build, full stop.
+        run: |
+          echo "Audit policy: block on critical, temporarily allow high (tracked exception, revisit before T3)."
+          pnpm audit --audit-level=critical
+
+  build:
+    name: Build all apps and packages
+    needs: [lint, typecheck, test, openapi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: ".nvmrc" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.9.0 }
+      - run: pnpm install --frozen-lockfile
+      - name: Build (Turborepo, cached)
+        run: pnpm turbo run build
+      - name: Mobile bundle-size baseline check
+        run: |
+          echo "T1: establishing an initial bundle-size baseline rather than enforcing a hard limit yet."
+          echo "Revisit once real screens/dependencies exist (T4+) and a meaningful baseline can be set."

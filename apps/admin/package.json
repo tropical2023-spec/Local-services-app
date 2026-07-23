@@ -1,0 +1,27 @@
+{
+  "name": "@app/admin",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint app",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest",
+    "test:unit": "jest"
+  },
+  "dependencies": {
+    "next": "14.2.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@app/shared-config": "workspace:*",
+    "@app/shared-types": "workspace:*",
+    "@app/ui-admin": "workspace:*",
+    "@types/react": "18.3.3",
+    "jest-environment-jsdom": "29.7.0",
+    "@testing-library/react": "16.0.0"
+  }
+}

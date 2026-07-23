@@ -1,0 +1,32 @@
+{
+  "name": "@app/mobile",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "start": "react-native start",
+    "ios": "react-native run-ios",
+    "android": "react-native run-android",
+    "build": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src __tests__",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "jest",
+    "test:unit": "jest --testPathPattern=__tests__/unit",
+    "test:component": "jest --testPathPattern=__tests__/component"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-native": "0.75.2"
+  },
+  "devDependencies": {
+    "@app/shared-config": "workspace:*",
+    "@app/shared-types": "workspace:*",
+    "@app/ui-mobile": "workspace:*",
+    "@react-native-community/cli": "14.1.2",
+    "@react-native-community/cli-platform-android": "14.1.2",
+    "@react-native/babel-preset": "0.75.2",
+    "@react-native/gradle-plugin": "0.75.2",
+    "@react-native/metro-config": "0.75.2",
+    "@types/react": "18.3.3",
+    "react-test-renderer": "18.3.1"
+  }
+}

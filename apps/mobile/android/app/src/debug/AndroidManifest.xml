@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug-only: allows cleartext traffic to the local Metro bundler
+         (e.g., http://localhost:8081) during development. Never merged
+         into a release build. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <application android:usesCleartextTraffic="true" tools:targetApi="28" xmlns:tools="http://schemas.android.com/tools" />
+</manifest>

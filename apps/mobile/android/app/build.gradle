@@ -1,0 +1,64 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react {
+    // Autolinking / codegen defaults are used -- no custom entry file or
+    // reactRoot override needed for this monorepo layout since apps/mobile
+    // is the package.json root React Native looks for by default.
+}
+
+def enableProguardInReleaseBuilds = false
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.localservicesapp"
+
+    defaultConfig {
+        applicationId "com.localservicesapp"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.0.0"
+    }
+    signingConfigs {
+        debug {
+            // Standard, publicly-known, non-sensitive Android debug
+            // credentials (alias "androiddebugkey", password "android") --
+            // identical to what Android Studio auto-generates. This
+            // keystore is NEVER used for release signing (see the
+            // `release` signingConfig below, which intentionally has no
+            // real credentials configured -- a T1 non-production
+            // placeholder, per the task's explicit "no real signing
+            // credentials" requirement).
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // T1 placeholder only -- intentionally reuses the debug
+            // signing config so `assembleRelease` can be exercised for
+            // build-verification purposes without any real signing
+            // material existing anywhere in this repository. Replace with
+            // a real, securely-managed release signingConfig before any
+            // actual release build is distributed.
+            signingConfig signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+}

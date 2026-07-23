@@ -1,0 +1,589 @@
+openapi: 3.0.3
+info:
+  title: Local Services App API
+  version: "0.1.0-slice1"
+  description: >
+    OpenAPI contract for the endpoints touched by the approved first vertical
+    slice (Phase 6). This is the authoritative source of truth for request
+    and response shapes shared between apps/backend, apps/mobile, and
+    apps/admin. Do not hand-edit packages/shared-types/src/generated/** --
+    regenerate it from this file via `pnpm openapi:generate`.
+    Endpoints beyond the first slice (Nearby, provider content, media,
+    moderation, staff, etc.) are intentionally not yet included here and
+    will be added in the OpenAPI-contract step of each later slice.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: REQUEST_PENDING_CANNOT_MESSAGE
+            message:
+              type: string
+            field:
+              type: string
+              nullable: true
+    User:
+      type: object
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        username:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
+        profilePhotoInitials:
+          type: string
+          description: >
+            First-slice placeholder representation (Phase 6 Correction A) --
+            real profile photo fields are added once the media pipeline slice
+            lands.
+    AuthTokens:
+      type: object
+      required: [accessToken, refreshToken, accessTokenExpiresAt]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+    AccountState:
+      type: object
+      required: [accountStatus, tokenScope]
+      properties:
+        accountStatus:
+          type: string
+          enum: [active, restricted, suspended, banned, deleted]
+        tokenScope:
+          type: string
+          enum: [full, restricted_appeal, banned_appeal]
+        activeRestrictions:
+          type: array
+          items:
+            type: string
+        deletionPending:
+          type: boolean
+    Conversation:
+      type: object
+      required: [id, otherParticipant, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        otherParticipant:
+          $ref: '#/components/schemas/User'
+        lastMessagePreview:
+          type: string
+          nullable: true
+        lastMessageAt:
+          type: string
+          format: date-time
+          nullable: true
+        unreadCount:
+          type: integer
+        archived:
+          type: boolean
+        muted:
+          type: boolean
+        pinned:
+          type: boolean
+        requestStatus:
+          type: string
+          enum: [none, pending, accepted, inactive]
+          description: Sender/recipient-neutral status per Phase 4 Section 3.
+    Message:
+      type: object
+      required: [id, conversationId, senderId, contentType, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        clientGeneratedId:
+          type: string
+          format: uuid
+        contentType:
+          type: string
+          enum: [text]
+          description: >
+            First-slice scope only supports text messages; other content
+            types are added with the media-upload and shared-card slices.
+        textBody:
+          type: string
+          nullable: true
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    PaginatedMessages:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        nextCursor:
+          type: string
+          nullable: true
+    PaginatedConversations:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conversation'
+        nextCursor:
+          type: string
+          nullable: true
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+paths:
+  /auth/signup/start:
+    post:
+      operationId: authSignupStart
+      summary: Begin signup with phone or email (Phase 4 Section 4.1)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: { type: string, nullable: true }
+                email: { type: string, format: email, nullable: true }
+      responses:
+        '202':
+          description: Challenge created (always returned regardless of whether the contact method is already registered -- enumeration-safe per Phase 4 v2 Section 13).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challengeId]
+                properties:
+                  challengeId: { type: string, format: uuid }
+        '429':
+          description: Rate limited (otp-strict tier).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/signup/verify:
+    post:
+      operationId: authSignupVerify
+      summary: Verify code and create account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code, displayName]
+              properties:
+                challengeId: { type: string, format: uuid }
+                code: { type: string }
+                displayName: { type: string }
+      responses:
+        '201':
+          description: Account created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, tokens]
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '409':
+          description: ACCOUNT_ALREADY_EXISTS -- only revealed after code possession is proven (Phase 4 v2 Section 13).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Invalid or expired code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/oauth/{provider}:
+    post:
+      operationId: authOauth
+      summary: >
+        Documented but unimplemented in the first slice (Phase 6 Final
+        Addendum Section 1). Outside the development environment this
+        returns 501 with a stable, generic error code. No mobile UI button
+        exists for this endpoint yet.
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [google, apple]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                providerToken: { type: string }
+      responses:
+        '501':
+          description: OAUTH_NOT_YET_IMPLEMENTED (all environments except development).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '200':
+          description: development-only controlled placeholder response.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      operationId: authLogin
+      summary: Password login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                phoneOrEmail: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '401':
+          description: Generic invalid-credentials response (never reveals whether the account exists).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Login throttled (Phase 4 v2 Section 1).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/refresh:
+    post:
+      operationId: authRefresh
+      summary: Rotate access/refresh tokens; detects reuse (Phase 3 Section 3E).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: { $ref: '#/components/schemas/AuthTokens' }
+        '401':
+          description: TOKEN_REUSE_DETECTED or invalid/expired refresh token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/logout:
+    post:
+      operationId: authLogout
+      summary: Revoke current session family.
+      responses:
+        '204':
+          description: Logged out.
+
+  /auth/password/forgot:
+    post:
+      operationId: authPasswordForgot
+      summary: Start password reset (Phase 4 Section 4.1).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emailOrPhone: { type: string }
+      responses:
+        '202':
+          description: Always returned regardless of whether the account exists.
+
+  /auth/password/reset:
+    post:
+      operationId: authPasswordReset
+      summary: Complete password reset.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code, newPassword]
+              properties:
+                challengeId: { type: string, format: uuid }
+                code: { type: string }
+                newPassword: { type: string }
+      responses:
+        '204':
+          description: Password changed; all existing session families revoked.
+        '422':
+          description: Invalid code or weak password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/me:
+    patch:
+      operationId: updateOwnProfile
+      summary: Basic profile setup (Phase 6 Correction A -- no photo field in this slice).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                username: { type: string, nullable: true }
+                bio: { type: string, nullable: true }
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409':
+          description: Username already taken.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /session/account-state:
+    get:
+      operationId: getAccountState
+      summary: >
+        Resolves account_status, token scope, active restrictions, and
+        deletion-processing status for root navigation routing
+        (Phase 5 Section 1 / AccountStateResolver).
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountState' }
+
+  /conversations:
+    get:
+      operationId: listConversations
+      summary: Chats home list (Phase 1 B1).
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [active, archived]
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedConversations' }
+
+  /conversations/{id}:
+    get:
+      operationId: getConversation
+      summary: Open a conversation (Phase 1 B5).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404':
+          description: Not a participant, or conversation does not exist (deliberately indistinguishable, Phase 4 v2 Section 10).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /conversations/{id}/messages:
+    get:
+      operationId: listMessages
+      summary: Message history (Phase 1 B5).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedMessages' }
+    post:
+      operationId: sendMessage
+      summary: Send a text message; idempotent via Idempotency-Key + clientGeneratedId (Phase 6 Final Addendum Section 6.F).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientGeneratedId, contentType]
+              properties:
+                clientGeneratedId: { type: string, format: uuid }
+                contentType: { type: string, enum: [text] }
+                textBody: { type: string }
+      responses:
+        '201':
+          description: Message created (or the original result replayed on an idempotent retry).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '409':
+          description: IDEMPOTENCY_KEY_CONFLICT -- same key, different request fingerprint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Blocked or restricted (re-checked server-side on every send).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /messages/{id}/read:
+    post:
+      operationId: markMessageRead
+      summary: Mark a message read (Phase 3 message_delivery_state).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Marked read.
+
+  /dev/conversations/fixture:
+    post:
+      operationId: createDevConversationFixture
+      summary: >
+        DEVELOPMENT-ENVIRONMENT-ONLY fixture (Phase 6 Task T9) that creates a
+        conversation between two seeded test accounts, standing in for the
+        real Nearby/Message-Request-originated conversation creation flow
+        until that slice is built. Returns 404 outside the development
+        environment.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otherTestUserId]
+              properties:
+                otherTestUserId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Conversation created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404':
+          description: Not available outside development.

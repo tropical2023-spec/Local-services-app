@@ -1,0 +1,6 @@
+**/dist/**
+**/build/**
+**/.next/**
+**/node_modules/**
+packages/shared-types/src/generated/**
+pnpm-lock.yaml

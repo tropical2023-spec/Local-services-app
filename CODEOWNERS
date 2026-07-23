@@ -1,0 +1,12 @@
+# No real code-ownership assignments exist yet -- do not invent an owner
+# that hasn't actually been designated (T1 review, Section 18). A bare
+# unassigned wildcard rule ("* " with no owner) is invalid CODEOWNERS
+# syntax and was removed; this file is intentionally comment-only until
+# real ownership is decided, at which point branch-protection "require
+# review" rules (configured in the repository settings, not this file)
+# remain the actual enforcement mechanism in the meantime.
+#
+# Intended future shape, once owners are assigned:
+# /apps/backend/src/auth/   @backend-security-owner
+# /apps/admin/               @admin-surface-owner
+# /infra/migrations/          @database-owner
